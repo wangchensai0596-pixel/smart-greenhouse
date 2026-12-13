@@ -150,7 +150,7 @@
     <button class="btn primary" id="connectBtn">连接</button>
     <button class="btn ghost" id="disconnectBtn" style="display:none">断开并清除密钥</button>
     <div id="errBox"></div>
-    <div id="logBox" style="margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,.28);font-size:11.5px;line-height:1.7;color:#9fc7ae;word-break:break-all;max-height:150px;overflow:auto">诊断日志 v9（连接记录会显示在这里）</div>
+    <div id="logBox" style="margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,.28);font-size:11.5px;line-height:1.7;color:#9fc7ae;word-break:break-all;max-height:150px;overflow:auto">诊断日志 v10（连接记录会显示在这里）</div>
     <div id="fallbackBox" style="display:none;margin-top:14px">
       <div class="note" style="margin-top:0">
         点灯科技接口不允许网页直接读取（浏览器跨域限制），换个办法，只需操作一次：<br>
@@ -340,10 +340,17 @@
         $('authKeyInput').value = '';
         $('authKeyInput').placeholder = '已保存密钥（设备 ' + cfg.deviceName.slice(0, 6) + '…）';
         try { localStorage.setItem(LS_KEY, authKey); localStorage.setItem(LS_CFG, JSON.stringify(cfg)); if (connCfg) localStorage.setItem(LS_CONN, JSON.stringify(connCfg)); } catch (e) {}
-        client.subscribe('/device/' + cfg.deviceName + '/s', function (err, granted) {
-          log(err ? ('订阅失败: ' + err.message) : ('订阅成功 ' + JSON.stringify(granted)));
+        var credName = connCfg ? connCfg.deviceName : cfg.deviceName;
+        client.subscribe('/device/' + credName + '/r', function (err, granted) {
+          log(err ? ('订阅自己失败: ' + err.message) : ('订阅自己成功 ' + JSON.stringify(granted)));
         });
-        log('已订阅，等待设备周期上传（暂不发送指令）');
+        setTimeout(function () {
+          if (!connected) { log('订阅板子前已断开'); return; }
+          log('开始订阅板子数据…');
+          client.subscribe('/device/' + cfg.deviceName + '/s', function (err, granted) {
+            log(err ? ('订阅板子失败: ' + err.message) : ('订阅板子成功 ' + JSON.stringify(granted)));
+          });
+        }, 4000);
         $('txtInfo').textContent = '已连接 Blinker 云端，等待设备数据上传…（设备需已上电联网）';
         stamp();
       });
