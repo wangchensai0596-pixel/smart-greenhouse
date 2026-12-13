@@ -161,6 +161,7 @@
       <textarea id="cfgPaste" rows="4" placeholder="2️⃣ 把那页文字粘贴到这里" style="width:100%;margin-top:10px;padding:13px 14px;border-radius:14px;font-size:14px;border:1px solid rgba(255,255,255,.20);background:rgba(0,0,0,.25);color:#fff;outline:none"></textarea>
       <button class="btn primary" id="cfgConnectBtn">3️⃣ 用这段信息连接</button>
     </div>
+    <button class="btn ghost" id="showSecondBtn">一直断开重连？用备用设备凭证连接</button>
     <div id="secondBox" style="display:none;margin-top:14px">
       <div class="note" style="margin-top:0">
         一直断开重连，是因为网页和你的 ESP32 用了同一套设备凭证，点灯服务器只允许一个在线，互相把对方踢下线。解决办法：给网页单独建一个「备用设备」凭证，只需操作一次：<br>
@@ -398,6 +399,10 @@
     }
   });
 
+  $('showSecondBtn').addEventListener('click', function () {
+    var box = $('secondBox');
+    box.style.display = box.style.display === 'none' ? 'block' : 'none';
+  });
   $('secondFetchBtn').addEventListener('click', function () {
     var key = $('secondKeyInput').value.trim();
     if (!key) { showErr('先把备用设备的 Secret Key 粘贴进来。'); return; }
