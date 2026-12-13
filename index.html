@@ -161,6 +161,19 @@
       <textarea id="cfgPaste" rows="4" placeholder="2️⃣ 把那页文字粘贴到这里" style="width:100%;margin-top:10px;padding:13px 14px;border-radius:14px;font-size:14px;border:1px solid rgba(255,255,255,.20);background:rgba(0,0,0,.25);color:#fff;outline:none"></textarea>
       <button class="btn primary" id="cfgConnectBtn">3️⃣ 用这段信息连接</button>
     </div>
+    <div id="secondBox" style="display:none;margin-top:14px">
+      <div class="note" style="margin-top:0">
+        一直断开重连，是因为网页和你的 ESP32 用了同一套设备凭证，点灯服务器只允许一个在线，互相把对方踢下线。解决办法：给网页单独建一个「备用设备」凭证，只需操作一次：<br>
+        1️⃣ 打开 Blinker App → 右上角 + → 添加设备 → 独立部署（DIY）→ 网络接入，记下新设备的 Secret Key<br>
+        2️⃣ 把新密钥粘贴到下面，点「获取备用连接信息」，打开的文字页全选复制<br>
+        3️⃣ 粘贴到第二个框，点「用备用凭证连接」
+      </div>
+      <input type="text" id="secondKeyInput" placeholder="备用设备的 Secret Key" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <a id="secondAuthLink" href="#" target="_blank" rel="noopener" class="btn ghost" style="text-align:center;text-decoration:none;display:none">打开备用连接信息页</a>
+      <button class="btn ghost" id="secondFetchBtn">获取备用连接信息</button>
+      <textarea id="secondCfgPaste" rows="4" placeholder="把备用连接信息页的文字粘贴到这里" style="width:100%;margin-top:10px;padding:13px 14px;border-radius:14px;font-size:14px;border:1px solid rgba(255,255,255,.20);background:rgba(0,0,0,.25);color:#fff;outline:none"></textarea>
+      <button class="btn primary" id="secondConnectBtn">用备用凭证连接</button>
+    </div>
     <div class="note">
       密钥在你的 <b>config.h</b> 里（BLINKER_AUTH_KEY），也可以在 Blinker App 的设备设置里查看。
       密钥只保存在这台手机的浏览器里，不会上传到任何服务器（只发给点灯科技官方接口换取连接信息）。
@@ -181,9 +194,11 @@
     el.addEventListener('change', function () { onSwitch(el.dataset.key, el.checked); });
   });
 
-  var client = null, cfg = null, connected = false, demoTimer = null, stateTimer = null;
+  var client = null, cfg = null, connCfg = null, connected = false, demoTimer = null, stateTimer = null;
+  var closeTimes = [];
   var LS_KEY = 'blinkerAuthKey';
   var LS_CFG = 'blinkerCfg';
+  var LS_CONN = 'blinkerConnCfg';
 
   function setBadge(text, cls) { badge.textContent = text; badge.className = 'badge' + (cls ? ' ' + cls : ''); }
   function showErr(msg) { errBox.style.display = 'block'; errBox.textContent = msg; }
@@ -291,11 +306,13 @@
       hideErr();
       $('fallbackBox').style.display = 'none';
       setBadge('连接中…', '');
-      var brokerUrl = cfg.host + ':' + cfg.port;
+      var cred = connCfg || cfg;
+      var brokerUrl = cred.host + ':' + cred.port;
+      if (client) { try { client.end(true); } catch (e) {} client = null; }
       client = mqtt.connect(brokerUrl, {
-        clientId: cfg.deviceName + '_web' + Math.random().toString(16).slice(2, 8),
-        username: cfg.iotId,
-        password: cfg.iotToken,
+        clientId: cred.deviceName + '_web' + Math.random().toString(16).slice(2, 8),
+        username: cred.iotId,
+        password: cred.iotToken,
         clean: true,
         reconnectPeriod: 5000,
         connectTimeout: 15000
@@ -309,7 +326,7 @@
         $('disconnectBtn').style.display = 'block';
         $('authKeyInput').value = '';
         $('authKeyInput').placeholder = '已保存密钥（设备 ' + cfg.deviceName.slice(0, 6) + '…）';
-        try { localStorage.setItem(LS_KEY, authKey); localStorage.setItem(LS_CFG, JSON.stringify(cfg)); } catch (e) {}
+        try { localStorage.setItem(LS_KEY, authKey); localStorage.setItem(LS_CFG, JSON.stringify(cfg)); if (connCfg) localStorage.setItem(LS_CONN, JSON.stringify(connCfg)); } catch (e) {}
         client.subscribe('/device/' + cfg.deviceName + '/s');
         publishData({ get: 'state' });
         if (stateTimer) clearInterval(stateTimer);
@@ -334,20 +351,28 @@
       client.on('close', function () {
         if (connected) setBadge('连接断开 · 重连中…', 'err');
         connected = false;
+        var now = Date.now();
+        closeTimes = closeTimes.filter(function (t) { return now - t < 40000; });
+        closeTimes.push(now);
+        if (closeTimes.length >= 3 && !connCfg) {
+          $('secondBox').style.display = 'block';
+          showErr('检测到反复断开重连：网页和设备凭证冲突。按下面步骤给网页建一个备用设备凭证即可解决。');
+        }
       });
   }
 
   function disconnect() {
     if (client) { try { client.end(true); } catch (e) {} client = null; }
-    connected = false; cfg = null;
+    connected = false; cfg = null; connCfg = null; closeTimes = [];
     if (stateTimer) { clearInterval(stateTimer); stateTimer = null; }
-    try { localStorage.removeItem(LS_KEY); localStorage.removeItem(LS_CFG); } catch (e) {}
+    try { localStorage.removeItem(LS_KEY); localStorage.removeItem(LS_CFG); localStorage.removeItem(LS_CONN); } catch (e) {}
     $('connectBtn').style.display = 'block';
     $('connectBtn').disabled = false;
     $('disconnectBtn').style.display = 'none';
     $('authKeyInput').placeholder = '粘贴 Blinker 设备密钥（Secret Key）';
     $('txtInfo').textContent = '尚未连接设备，当前显示演示数据。';
     $('fallbackBox').style.display = 'none';
+    $('secondBox').style.display = 'none';
     setBadge('演示数据', '');
     hideErr();
     startDemo();
@@ -373,9 +398,46 @@
     }
   });
 
+  $('secondFetchBtn').addEventListener('click', function () {
+    var key = $('secondKeyInput').value.trim();
+    if (!key) { showErr('先把备用设备的 Secret Key 粘贴进来。'); return; }
+    var link = $('secondAuthLink');
+    link.href = 'https://iot.diandeng.tech/api/v1/user/device/diy/auth?authKey=' +
+                encodeURIComponent(key) + '&protocol=wss&version=1.0';
+    link.style.display = 'block';
+    showErr('点上面「打开备用连接信息页」，把打开的文字全选复制，粘贴到下面的框里。');
+  });
+  $('secondConnectBtn').addEventListener('click', function () {
+    var text = $('secondCfgPaste').value.trim();
+    if (!text) { showErr('先把备用连接信息页的文字粘贴进来。'); return; }
+    try {
+      var obj = JSON.parse(text);
+      var detail = obj.detail || obj;
+      if (!detail.deviceName || !detail.iotToken) throw new Error('missing fields');
+      if (cfg && detail.deviceName === cfg.deviceName) {
+        showErr('这是原设备的连接信息，不是备用设备的。请确认在 Blinker App 里新建了一个设备，用新设备的密钥。');
+        return;
+      }
+      connCfg = detail;
+      closeTimes = [];
+      $('secondBox').style.display = 'none';
+      hideErr();
+      var savedKey = '';
+      try { savedKey = localStorage.getItem(LS_KEY) || ''; } catch (e) {}
+      connectWithCfg(cfg, savedKey);
+    } catch (e) {
+      showErr('这段文字解析不了，请确认完整复制了连接信息页的文字（从 { 开始到 } 结束）。');
+    }
+  });
+
   /* ---------- 启动 ---------- */
   var saved = null, savedCfg = null;
-  try { saved = localStorage.getItem(LS_KEY); savedCfg = localStorage.getItem(LS_CFG); } catch (e) {}
+  try {
+    saved = localStorage.getItem(LS_KEY);
+    savedCfg = localStorage.getItem(LS_CFG);
+    var savedConn = localStorage.getItem(LS_CONN);
+    if (savedConn) connCfg = JSON.parse(savedConn);
+  } catch (e) {}
   if (savedCfg) {
     try { connectWithCfg(JSON.parse(savedCfg), saved || ''); }
     catch (e) { if (saved) connect(saved); else startDemo(); }
